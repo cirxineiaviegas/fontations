@@ -34,6 +34,16 @@ impl FWord {
     pub const fn to_be_bytes(self) -> [u8; 2] {
         self.0.to_be_bytes()
     }
+
+    /// Adds two values, saturating at `i16::MAX`/`i16::MIN` instead of wrapping.
+    pub const fn saturating_add(self, other: FWord) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    /// Subtracts `other`, saturating at `i16::MAX`/`i16::MIN` instead of wrapping.
+    pub const fn saturating_sub(self, other: FWord) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
 }
 
 impl UfWord {
@@ -43,6 +53,16 @@ impl UfWord {
 
     pub const fn to_u16(self) -> u16 {
         self.0
+    }
+
+    /// Adds two values, saturating at `u16::MAX` instead of wrapping.
+    pub const fn saturating_add(self, other: UfWord) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    /// Subtracts `other`, saturating at zero instead of wrapping.
+    pub const fn saturating_sub(self, other: UfWord) -> Self {
+        Self(self.0.saturating_sub(other.0))
     }
 
     /// Converts this number to a 16.16 fixed point value.
@@ -94,4 +114,34 @@ impl From<UfWord> for u16 {
 
 crate::newtype_scalar!(FWord, [u8; 2]);
 crate::newtype_scalar!(UfWord, [u8; 2]);
-//TODO: we can add addition/etc as needed
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fword_saturates_at_both_ends() {
+        assert_eq!(
+            FWord::new(30_000).saturating_add(FWord::new(30_000)),
+            FWord::new(i16::MAX)
+        );
+        assert_eq!(
+            FWord::new(-30_000).saturating_sub(FWord::new(30_000)),
+            FWord::new(i16::MIN)
+        );
+        assert_eq!(FWord::new(-1).saturating_add(FWord::new(3)), FWord::new(2));
+    }
+
+    #[test]
+    fn ufword_saturates_at_both_ends() {
+        assert_eq!(
+            UfWord::new(60_000).saturating_add(UfWord::new(10_000)),
+            UfWord::new(u16::MAX)
+        );
+        assert_eq!(
+            UfWord::new(5).saturating_sub(UfWord::new(10)),
+            UfWord::new(0)
+        );
+        assert_eq!(UfWord::new(5).saturating_sub(UfWord::new(2)), UfWord::new(3));
+    }
+}
