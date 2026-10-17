@@ -46,8 +46,12 @@ macro_rules! fixed_impl {
                 self.0
             }
 
-            //TODO: is this actually useful?
             /// Returns the nearest integer value.
+            ///
+            /// Midpoint values round toward positive infinity (the implementation adds the
+            /// `ROUND` constant with a wrapping add), so `-1.5` rounds to `-1.0` while `1.5`
+            /// rounds to `2.0`. Text layout relies on this when advancing integer pen
+            /// positions; `round_fixed` in the tests pins the behaviour at the midpoints.
             #[inline(always)]
             pub const fn round(self) -> Self {
                 Self(self.0.wrapping_add(Self::ROUND) & Self::INT_MASK)
@@ -417,10 +421,15 @@ mod tests {
 
     #[test]
     fn round_fixed() {
-        //TODO: make good test cases
+        // values just below a midpoint round down
         assert_eq!(Fixed(0x0001_7FFE).round(), Fixed(0x0001_0000));
         assert_eq!(Fixed(0x0001_7FFF).round(), Fixed(0x0001_0000));
+        assert_eq!(Fixed(-0x0001_7FFF).round(), Fixed(-0x0001_0000));
+        // midpoints round toward positive infinity
         assert_eq!(Fixed(0x0001_8000).round(), Fixed(0x0002_0000));
+        assert_eq!(Fixed(-0x0001_8000).round(), Fixed(-0x0001_0000));
+        assert_eq!(Fixed(-0x0000_8000).round(), Fixed::ZERO);
+        assert_eq!(Fixed::ZERO.round(), Fixed::ZERO);
     }
 
     // disabled because it's slow; these were just for my edification anyway
