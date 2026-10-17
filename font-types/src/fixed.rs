@@ -248,18 +248,40 @@ macro_rules! fixed_mul_div {
 /// We convert to different float types in order to ensure we can roundtrip
 /// without floating point error.
 macro_rules! float_conv {
-    ($name:ident, $to:ident, $from:ident, $ty:ty) => {
+    ($name:ident, $to:ident, $from:ident, $try:ident, $ty:ty) => {
         impl $name {
             #[doc = concat!("Creates a fixed point value from a", stringify!($ty), ".")]
             ///
             /// This operation is lossy; the float will be rounded to the nearest
-            /// representable value.
+            /// representable value. `NaN` maps to zero, and values outside this
+            /// type's range saturate at [`Self::MIN`]/[`Self::MAX`] because the
+            /// conversion goes through an `as` cast. Use
+            #[doc = concat!("[`Self::", stringify!($try), "`]")]
+            /// when the input is untrusted and silence would be a bug.
             #[inline(always)]
             pub fn $from(x: $ty) -> Self {
                 // When x is positive: 1.0 - 0.5 =  0.5
                 // When x is negative: 0.0 - 0.5 = -0.5
                 let frac = (x.is_sign_positive() as u8 as $ty) - 0.5;
                 Self((x * Self::ONE.0 as $ty + frac) as _)
+            }
+
+            #[doc = concat!("Creates a fixed point value from a", stringify!($ty), ", or `None`.")]
+            ///
+            /// Returns `None` for non-finite input (`NaN`, `inf`) and for values
+            /// outside this type's representable range, where the infallible
+            #[doc = concat!("[`Self::", stringify!($from), "`]")]
+            /// would silently produce zero or a saturated bound.
+            #[inline(always)]
+            pub fn $try(x: $ty) -> Option<Self> {
+                if !x.is_finite() {
+                    return None;
+                }
+                let scaled = x * Self::ONE.0 as $ty;
+                if scaled < Self::MIN.0 as $ty || scaled > Self::MAX.0 as $ty {
+                    return None;
+                }
+                Some(Self::$from(x))
             }
 
             #[doc = concat!("Returns the value as an ", stringify!($ty), ".")]
@@ -296,11 +318,11 @@ fixed_impl!(Fixed, 32, 16, i32);
 fixed_impl!(F26Dot6, 32, 6, i32);
 fixed_mul_div!(Fixed);
 fixed_mul_div!(F26Dot6);
-float_conv!(F2Dot14, to_f32, from_f32, f32);
-float_conv!(F4Dot12, to_f32, from_f32, f32);
-float_conv!(F6Dot10, to_f32, from_f32, f32);
-float_conv!(Fixed, to_f64, from_f64, f64);
-float_conv!(F26Dot6, to_f64, from_f64, f64);
+float_conv!(F2Dot14, to_f32, from_f32, try_from_f32, f32);
+float_conv!(F4Dot12, to_f32, from_f32, try_from_f32, f32);
+float_conv!(F6Dot10, to_f32, from_f32, try_from_f32, f32);
+float_conv!(Fixed, to_f64, from_f64, try_from_f64, f64);
+float_conv!(F26Dot6, to_f64, from_f64, try_from_f64, f64);
 crate::newtype_scalar!(F2Dot14, [u8; 2]);
 crate::newtype_scalar!(F4Dot12, [u8; 2]);
 crate::newtype_scalar!(F6Dot10, [u8; 2]);
@@ -440,6 +462,29 @@ mod tests {
     //assert_eq!(val, Fixed::from_f64(val.to_f64()));
     //}
     //}
+
+    #[test]
+    fn fixed_try_from_f64_rejects_bad_input() {
+        // finite, in-range input matches the infallible conversion exactly
+        for x in [0.0, 0.05, -0.6, 1.5, -28672.00001525879, 32767.5] {
+            assert_eq!(Fixed::try_from_f64(x), Some(Fixed::from_f64(x)));
+        }
+        // non-finite and out-of-range input is rejected instead of mapped to 0/saturated
+        assert_eq!(Fixed::try_from_f64(f64::NAN), None);
+        assert_eq!(Fixed::try_from_f64(f64::INFINITY), None);
+        assert_eq!(Fixed::try_from_f64(f64::NEG_INFINITY), None);
+        assert_eq!(Fixed::try_from_f64(32768.0), None);
+        assert_eq!(Fixed::try_from_f64(-32769.0), None);
+    }
+
+    #[test]
+    fn f2dot14_try_from_f32_rejects_bad_input() {
+        assert_eq!(F2Dot14::try_from_f32(1.5), Some(F2Dot14::from_f32(1.5)));
+        assert_eq!(F2Dot14::try_from_f32(f32::NAN), None);
+        assert_eq!(F2Dot14::try_from_f32(f32::INFINITY), None);
+        assert_eq!(F2Dot14::try_from_f32(2.5), None);
+        assert_eq!(F2Dot14::try_from_f32(-2.5), None);
+    }
 
     #[test]
     fn fixed_floats() {
